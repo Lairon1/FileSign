@@ -46,6 +46,7 @@ const MUTED: Color32 = Color32::from_rgb(91, 106, 127);
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, path: Option<PathBuf>, demo: bool) -> Self {
         let ctx = &cc.egui_ctx;
+        ctx.set_theme(egui::ThemePreference::Light);
         ctx.set_visuals(egui::Visuals::light());
         let mut fonts = egui::FontDefinitions::default();
         if let Ok(data) = std::fs::read("C:/Windows/Fonts/segoeui.ttf") {
@@ -59,7 +60,7 @@ impl App {
                 .insert(0, "segoe".into());
         }
         ctx.set_fonts(fonts);
-        ctx.style_mut(|s| {
+        ctx.style_mut_of(egui::Theme::Light, |s| {
             s.spacing.item_spacing = egui::vec2(10., 10.);
             s.spacing.button_padding = egui::vec2(16., 9.);
             s.spacing.interact_size.y = 34.;
@@ -70,6 +71,12 @@ impl App {
             ] {
                 widget.corner_radius = egui::CornerRadius::same(6);
             }
+            s.visuals.widgets.inactive.bg_fill = Color32::WHITE;
+            s.visuals.widgets.inactive.weak_bg_fill = Color32::WHITE;
+            s.visuals.widgets.inactive.bg_stroke =
+                egui::Stroke::new(1.0_f32, Color32::from_rgb(214, 223, 236));
+            s.visuals.widgets.hovered.bg_fill = Color32::from_rgb(235, 242, 252);
+            s.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(235, 242, 252);
             s.visuals.selection.bg_fill = BLUE;
             s.text_styles
                 .insert(egui::TextStyle::Body, egui::FontId::proportional(16.));
@@ -343,6 +350,11 @@ fn caption(ui: &mut egui::Ui, text: &str) {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
+        if self.busy && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.notice =
+                "Дождитесь завершения операции. Ввод PIN можно отменить в окне КриптоПро.".into();
+        }
         let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
         if let Some(p) = dropped {
             self.load(p, ctx)
