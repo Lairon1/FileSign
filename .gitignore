@@ -1,0 +1,9 @@
+/target/
+/dist/
+/work/
+*.pfx
+*.p12
+*.key
+*.sig
+*.log
+

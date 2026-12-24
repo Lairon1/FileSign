@@ -1,0 +1,27 @@
+[workspace]
+members = [".", "shell"]
+resolver = "2"
+
+[package]
+name = "filesign"
+version = "0.1.0"
+edition = "2024"
+description = "Подписание файлов и проверка МЧД с КриптоПро"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = "0.4"
+eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
+hex = "0.4"
+roxmltree = "0.20"
+rfd = "0.15"
+tempfile = "3"
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell", "Win32_Storage_FileSystem"] }
+
+[profile.release]
+opt-level = 2
+strip = true
+lto = "thin"
+
