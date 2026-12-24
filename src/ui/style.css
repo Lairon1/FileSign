@@ -194,3 +194,9 @@ input[type=search]:focus { border-color: var(--brand) }
 @media (max-height: 550px) {
   .picker .items { height: max(115px, calc(100vh - 263px)) }
 }
+.short #content.sign { padding-block: 11px 12px }
+.short .sign h1 { margin-bottom: 7px }
+.short .sign .info { margin-top: 9px; padding-block: 9px; row-gap: 5px }
+.short .sign .khead { margin-block: 4px 1px }
+.short .sign .key { padding-block: 8px }
+.short .sign .path { margin-top: 7px }

@@ -284,6 +284,7 @@ function render(next) {
   }
   const previous = state.screen;
   state = next;
+  adaptToDisplay();
   picker = null;
   $("#demo").hidden = !state.demo;
   $("#close").disabled = !!state.busy;
@@ -305,6 +306,12 @@ function render(next) {
   resize();
 }
 
+// Compact the spacing only when the monitor cannot fit the normal dialog.
+// Measuring the monitor avoids shrinking the next page after a short one.
+function adaptToDisplay() {
+  $("#app").classList.toggle("short", screen.availHeight < 494);
+}
+window.addEventListener("resize", adaptToDisplay);
 $("#min").onclick = () => send("minimize");
 $("#close").onclick = () => send("close");
 $("#grip").onmousedown = e => { if (!e.button) send("drag"); };
