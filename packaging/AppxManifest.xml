@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+ xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+ xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ IgnorableNamespaces="uap desktop4 desktop5 com rescap">
+ <Identity Name="FileSign.Internal" Publisher="CN=FileSign Internal, OID.2.25.311729368913984317654407730594956997722=1" Version="0.1.0.0" ProcessorArchitecture="x64"/>
+ <Properties><DisplayName>FileSign</DisplayName><PublisherDisplayName>FileSign Internal</PublisherDisplayName><Logo>Assets\logo-150.png</Logo></Properties>
+ <Resources><Resource Language="ru-ru"/></Resources>
+ <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0"/></Dependencies>
+ <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+ <Applications>
+  <Application Id="FileSign" Executable="filesign.exe" EntryPoint="Windows.FullTrustApplication">
+   <uap:VisualElements DisplayName="FileSign" Description="Подписание файлов и проверка подписи" Square150x150Logo="Assets\logo-150.png" Square44x44Logo="Assets\logo-44.png" BackgroundColor="transparent"/>
+   <Extensions>
+    <com:Extension Category="windows.comServer"><com:ComServer><com:SurrogateServer DisplayName="FileSign">
+     <com:Class Id="A61E2541-7CFB-4811-B501-D51DC5571086" Path="filesign_shell.dll" ThreadingModel="STA"/>
+    </com:SurrogateServer></com:ComServer></com:Extension>
+    <desktop4:Extension Category="windows.fileExplorerContextMenus"><desktop4:FileExplorerContextMenus>
+     <desktop5:ItemType Type="*"><desktop5:Verb Id="FileSign" Clsid="A61E2541-7CFB-4811-B501-D51DC5571086"/></desktop5:ItemType>
+    </desktop4:FileExplorerContextMenus></desktop4:Extension>
+   </Extensions>
+  </Application>
+ </Applications>
+</Package>

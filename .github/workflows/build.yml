@@ -1,0 +1,27 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+      - name: Build, test and package
+        shell: pwsh
+        run: |
+          $compiler='C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          ./scripts/build.ps1 -InnoCompiler $compiler
+          ./scripts/test-verification.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FileSign-windows-x64
+          path: |
+            dist/*
+            docs/TESTING.md
+          retention-days: 14
