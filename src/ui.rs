@@ -1,164 +1,134 @@
+//! FileSign dialog state. The embedded view can only request named operations.
+//! Paths always come from Explorer, drag and drop, or a native file dialog.
+#[cfg(test)]
+mod tests;
+mod view;
+mod window;
+pub use window::run;
+
 use crate::{
-    crypto,
+    crypto::{self, Verification},
     model::{self, Certificate, Mchd},
 };
-use eframe::egui::{self, Color32, RichText};
-use std::{
-    path::PathBuf,
-    sync::mpsc::{self, Receiver, Sender},
-};
-enum Job {
+use serde::Deserialize;
+use std::path::PathBuf;
+use tao::{event_loop::EventLoopProxy, window::Window};
+
+#[derive(Deserialize, Debug)]
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+enum Command {
+    Ready,
+    Resize { height: u32 },
+    Drag,
+    Minimize,
+    Close,
+    Open,
+    Output,
+    Original,
+    Pick,
+    Refresh,
+    Filter { query: String },
+    Apply { index: usize, query: String },
+    Back,
+    Proceed,
+    Confirm,
+    Reveal,
+}
+
+#[derive(Deserialize, Debug)]
+struct Message {
+    #[serde(default)]
+    revision: u64,
+    #[serde(flatten)]
+    command: Command,
+}
+
+enum Event {
+    Message(Message),
+    Drop(PathBuf),
     Certificates(anyhow::Result<Vec<Certificate>>),
     Loaded(PathBuf, anyhow::Result<Vec<u8>>),
-    Done(anyhow::Result<crypto::Verification>, Option<PathBuf>),
+    Done(anyhow::Result<Verification>, Option<PathBuf>),
 }
-#[derive(PartialEq, Clone, Copy)]
-enum Mode {
-    Sign,
-    Verify,
+
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Screen {
+    #[default]
+    Form,
+    Picker,
+    Confirm {
+        replace: bool,
+    },
+    Result,
 }
-pub struct App {
-    tx: Sender<Job>,
-    rx: Receiver<Job>,
-    mode: Mode,
+
+#[derive(Default)]
+struct App {
+    screen: Screen,
     path: Option<PathBuf>,
     data: Vec<u8>,
     mchd: Option<Mchd>,
+    output: Option<PathBuf>,
+    original: Option<PathBuf>,
     notice: String,
     certs: Vec<Certificate>,
     selected: Option<usize>,
     auto: bool,
-    query: String,
-    picker: bool,
-    draft: Option<usize>,
-    busy: bool,
-    loading_certs: bool,
-    report: Option<crypto::Verification>,
-    output: Option<PathBuf>,
-    original: Option<PathBuf>,
-    confirm: bool,
-    error: String,
+    loading: bool,
+    busy: Option<&'static str>,
+    report: Option<Verification>,
     success: Option<PathBuf>,
+    error: String,
     demo: bool,
+    revision: u64,
 }
-const BLUE: Color32 = Color32::from_rgb(12, 92, 190);
-const MUTED: Color32 = Color32::from_rgb(91, 106, 127);
+
+fn worker(proxy: &EventLoopProxy<Event>, job: impl FnOnce() -> Event + Send + 'static) {
+    let proxy = proxy.clone();
+    std::thread::spawn(move || {
+        let _ = proxy.send_event(job());
+    });
+}
+
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, path: Option<PathBuf>, demo: bool) -> Self {
-        let ctx = &cc.egui_ctx;
-        ctx.set_theme(egui::ThemePreference::Light);
-        ctx.set_visuals(egui::Visuals::light());
-        let mut fonts = egui::FontDefinitions::default();
-        if let Ok(data) = std::fs::read("C:/Windows/Fonts/segoeui.ttf") {
-            fonts
-                .font_data
-                .insert("segoe".into(), egui::FontData::from_owned(data).into());
-            fonts
-                .families
-                .get_mut(&egui::FontFamily::Proportional)
-                .unwrap()
-                .insert(0, "segoe".into());
-        }
-        ctx.set_fonts(fonts);
-        ctx.style_mut_of(egui::Theme::Light, |s| {
-            s.spacing.item_spacing = egui::vec2(10., 10.);
-            s.spacing.button_padding = egui::vec2(16., 9.);
-            s.spacing.interact_size.y = 34.;
-            for widget in [
-                &mut s.visuals.widgets.inactive,
-                &mut s.visuals.widgets.hovered,
-                &mut s.visuals.widgets.active,
-            ] {
-                widget.corner_radius = egui::CornerRadius::same(6);
-            }
-            s.visuals.widgets.inactive.bg_fill = Color32::WHITE;
-            s.visuals.widgets.inactive.weak_bg_fill = Color32::WHITE;
-            s.visuals.widgets.inactive.bg_stroke =
-                egui::Stroke::new(1.0_f32, Color32::from_rgb(214, 223, 236));
-            s.visuals.widgets.hovered.bg_fill = Color32::from_rgb(235, 242, 252);
-            s.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(235, 242, 252);
-            s.visuals.selection.bg_fill = BLUE;
-            s.text_styles
-                .insert(egui::TextStyle::Body, egui::FontId::proportional(16.));
-            s.text_styles
-                .insert(egui::TextStyle::Button, egui::FontId::proportional(15.));
-            s.text_styles
-                .insert(egui::TextStyle::Heading, egui::FontId::proportional(27.));
-        });
-        let (tx, rx) = mpsc::channel();
-        let mut app = Self {
-            tx,
-            rx,
-            mode: Mode::Sign,
-            path: None,
-            data: vec![],
-            mchd: None,
-            notice: String::new(),
-            certs: vec![],
-            selected: None,
-            auto: false,
-            query: String::new(),
-            picker: false,
-            draft: None,
-            busy: false,
-            loading_certs: false,
-            report: None,
-            output: None,
-            original: None,
-            confirm: false,
-            error: String::new(),
-            success: None,
-            demo,
-        };
-        if demo {
-            app.certs = vec![Certificate {
-                name: "Иванов Алексей Сергеевич".into(),
-                org: "ООО «Маяк»".into(),
-                inn: "7700000000".into(),
-                snils: "00100200345".into(),
-                ogrn: "1000000000000".into(),
-                from: 1797292800,
-                until: 1820966400,
-                has_key: true,
-                serial: "AF01".into(),
-                ..Default::default()
-            }];
-            app.selected = Some(0);
-            app.auto = true;
-            app.path = Some("Документы/ON_EMCHD_20261224_…a2d4.xml".into());
-            app.output = Some("Документы/ON_EMCHD_20261224_…a2d4.sig".into());
-            app.mchd = Some(Mchd {
-                issuer: "ООО «Маяк»".into(),
-                representatives: vec!["Соколова Анна Олеговна".into()],
-                issued: "24.12.2026".into(),
-                until: "23.12.2027".into(),
-                manual_reason: None,
-                inn: "7700000000".into(),
-                ogrn: "1000000000000".into(),
-                snils: "00100200345".into(),
-                personal_inn: "".into(),
-                ogrnip: "".into(),
-            });
+    fn verify_mode(&self) -> bool {
+        self.path
+            .as_ref()
+            .is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sig")))
+    }
+
+    fn eligible(&self, c: &Certificate) -> bool {
+        // The example keeps the fixed dates from the mockup even after 2027.
+        if self.demo {
+            c.has_key && c.unavailable.is_none()
         } else {
-            app.refresh(ctx);
-            if let Some(p) = path {
-                app.load(p, ctx)
+            c.eligible()
+        }
+    }
+
+    fn selected_cert(&self) -> Option<&Certificate> {
+        self.selected.and_then(|i| self.certs.get(i))
+    }
+
+    fn mismatch(&self) -> bool {
+        self.mchd
+            .as_ref()
+            .zip(self.selected_cert())
+            .is_some_and(|(m, c)| !m.matches(c))
+    }
+
+    fn ready(&self) -> bool {
+        self.busy.is_none()
+            && self.path.is_some()
+            && if self.verify_mode() {
+                self.original.is_some()
+            } else {
+                !self.loading
+                    && self.output.is_some()
+                    && self.selected_cert().is_some_and(|c| self.eligible(c))
             }
-        }
-        app
     }
-    fn refresh(&mut self, ctx: &egui::Context) {
-        if self.loading_certs || self.demo {
-            return;
-        }
-        self.loading_certs = true;
-        let tx = self.tx.clone();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(Job::Certificates(crypto::certificates()));
-            ctx.request_repaint();
-        });
-    }
+
     fn auto_pick(&mut self) {
         self.selected = self
             .mchd
@@ -166,292 +136,247 @@ impl App {
             .and_then(|m| model::auto_select(m, &self.certs));
         self.auto = self.selected.is_some();
     }
-    fn load(&mut self, path: PathBuf, ctx: &egui::Context) {
-        if self.busy {
+
+    fn apply(&mut self, index: usize, query: &str) {
+        if self.screen == Screen::Picker
+            && !self.loading
+            && self
+                .certs
+                .get(index)
+                .is_some_and(|c| self.eligible(c) && c.matches_query(query))
+        {
+            self.auto &= self.selected == Some(index);
+            self.selected = Some(index);
+            self.screen = Screen::Form;
+            self.error.clear();
+        }
+    }
+
+    fn refresh(&mut self, proxy: &EventLoopProxy<Event>) {
+        if self.loading || self.demo || self.verify_mode() {
             return;
         }
+        self.loading = true;
+        self.error.clear();
+        worker(proxy, || Event::Certificates(crypto::certificates()));
+    }
+
+    fn load(&mut self, path: PathBuf, proxy: &EventLoopProxy<Event>) {
+        if self.busy.is_some()
+            || self.demo
+            || matches!(self.screen, Screen::Picker | Screen::Confirm { .. })
+        {
+            return;
+        }
+        // A failed read must never leave the old document ready to sign.
+        self.screen = Screen::Form;
+        self.path = None;
+        self.output = None;
+        self.original = None;
+        self.data = vec![];
+        self.mchd = None;
+        self.selected = None;
+        self.auto = false;
+        self.notice.clear();
         self.error.clear();
         self.report = None;
         self.success = None;
-        self.busy = true;
-        let tx = self.tx.clone();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
+        self.busy = Some("Открываем файл…");
+        worker(proxy, move || {
             let r = crypto::read_file(&path);
-            let _ = tx.send(Job::Loaded(path, r));
-            ctx.request_repaint();
+            Event::Loaded(path, r)
         });
     }
-    fn choose(&mut self, ctx: &egui::Context) {
-        if let Some(p) = rfd::FileDialog::new()
-            .set_title("Выберите документ или файл подписи")
-            .pick_file()
-        {
-            self.load(p, ctx)
-        }
-    }
-    fn poll(&mut self) {
-        while let Ok(job) = self.rx.try_recv() {
-            match job {
-                Job::Certificates(r) => {
-                    self.loading_certs = false;
-                    match r {
-                        Ok(cs) => {
-                            self.certs = cs;
-                            self.auto_pick()
-                        }
-                        Err(e) => self.error = format!("Не удалось прочитать сертификаты. {e}"),
-                    }
-                }
-                Job::Loaded(p, r) => {
-                    self.busy = false;
-                    self.mchd = None;
-                    self.notice.clear();
-                    match r {
-                        Ok(bytes) => {
-                            self.mode =
-                                if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("sig")) {
-                                    Mode::Verify
-                                } else {
-                                    Mode::Sign
-                                };
-                            if self.mode == Mode::Sign {
-                                self.output = model::signature_path(&p).ok();
-                                if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")) {
-                                    match model::parse_mchd(&bytes) {
-                                        Ok(m) => self.mchd = m,
-                                        Err(e) => {
-                                            self.notice = format!("Предпросмотр недоступен. {e}")
-                                        }
-                                    }
-                                }
-                            } else {
-                                let originals = model::originals(&p);
-                                self.original = if originals.len() == 1 {
-                                    originals.first().cloned()
-                                } else {
-                                    None
-                                };
-                                self.notice = if originals.len() > 1 {
-                                    "Найдено несколько документов. Укажите исходный файл.".into()
-                                } else {
-                                    String::new()
-                                };
-                            }
-                            self.path = Some(p);
-                            self.data = bytes;
+
+    fn complete(&mut self, event: Event, proxy: &EventLoopProxy<Event>) {
+        match event {
+            Event::Certificates(result) => {
+                self.loading = false;
+                match result {
+                    Ok(certs) => {
+                        let previous = self
+                            .selected_cert()
+                            .filter(|_| !self.auto)
+                            .map(|c| c.thumb.clone());
+                        self.certs = certs;
+                        if let Some(thumb) = previous {
+                            self.selected = self
+                                .certs
+                                .iter()
+                                .position(|c| c.thumb == thumb && c.eligible());
+                        } else {
                             self.auto_pick();
                         }
-                        Err(e) => self.error = format!("Не удалось открыть файл. {e}"),
                     }
-                }
-                Job::Done(r, path) => {
-                    self.busy = false;
-                    match r {
-                        Ok(result) => {
-                            self.report = Some(result);
-                            self.success = path
+                    Err(e) => {
+                        self.certs.clear();
+                        self.selected = None;
+                        self.auto = false;
+                        if !self.verify_mode() {
+                            self.error = format!("Не удалось прочитать сертификаты. {e}");
                         }
-                        Err(e) => self.error = format!("{e:#}"),
                     }
                 }
             }
-        }
-    }
-    fn verify(&mut self, ctx: &egui::Context) {
-        let Some(p) = self.original.clone() else {
-            return;
-        };
-        let sig = self.data.clone();
-        self.busy = true;
-        self.error.clear();
-        self.report = None;
-        let tx = self.tx.clone();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let r = crypto::read_file(&p).and_then(|d| crypto::verify(&d, &sig));
-            let _ = tx.send(Job::Done(r, None));
-            ctx.request_repaint();
-        });
-    }
-    fn sign(&mut self, ctx: &egui::Context, overwrite: bool) {
-        let (Some(input), Some(output), Some(index)) =
-            (self.path.clone(), self.output.clone(), self.selected)
-        else {
-            return;
-        };
-        if self.demo {
-            self.notice = "Это демонстрация интерфейса. Файлы не создаются.".into();
-            return;
-        }
-        let cert = self.certs[index].clone();
-        let data = self.data.clone();
-        self.busy = true;
-        self.error.clear();
-        self.report = None;
-        self.success = None;
-        self.confirm = false;
-        let tx = self.tx.clone();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let r = crypto::sign(&input, &output, &data, &cert, overwrite);
-            let _ = tx.send(Job::Done(r, Some(output)));
-            ctx.request_repaint();
-        });
-    }
-    fn certificate_picker(&mut self, ctx: &egui::Context) {
-        if !self.picker {
-            return;
-        }
-        let mut opened = true;
-        let mut accept = false;
-        let mut cancel = false;
-        egui::Window::new("Выбрать сертификат").open(&mut opened).collapsible(false).resizable(true).default_width(650.)
-            .frame(egui::Frame::window(&ctx.style()).fill(Color32::WHITE).inner_margin(18.).corner_radius(10)).show(ctx,|ui|{
-            ui.label(RichText::new("ФИО, организация, ИНН или серийный номер").color(MUTED));
-            ui.add(egui::TextEdit::singleline(&mut self.query).desired_width(f32::INFINITY).hint_text("Например, Маяк Иванов"));
-            let count=self.certs.iter().filter(|c|c.matches_query(&self.query)).count();
-            ui.label(format!("Найдено {count} из {}",self.certs.len()));
-            egui::ScrollArea::vertical().max_height(350.).show(ui,|ui|{
-                for(i,c)in self.certs.iter().enumerate().filter(|(_,c)|c.matches_query(&self.query)){
-                    egui::Frame::group(ui.style()).show(ui,|ui|{
-                        let matches=self.mchd.as_ref().is_some_and(|m|m.matches(c));
-                        ui.add_enabled_ui(c.eligible(),|ui|{
-                            ui.radio_value(&mut self.draft,Some(i),RichText::new(&c.name).strong());
-                        });
-                        ui.label(format!("{}   ИНН {}",c.org,if c.inn.is_empty(){&c.personal_inn}else{&c.inn}));
-                        ui.label(RichText::new(format!("{} · № {}",c.period(),c.serial)).size(13.).color(MUTED));
-                        if !c.eligible(){ui.colored_label(MUTED,c.unavailable.as_deref().unwrap_or("Недоступен для подписания — проверьте срок и наличие закрытого ключа"));}
-                        else if matches{ui.colored_label(BLUE,"Реквизиты соответствуют МЧД");}
-                        else if self.mchd.is_some(){ui.colored_label(Color32::from_rgb(162,100,20),"Реквизиты отличаются от МЧД");}
-                    });
-                }
-                if count==0{ui.label("Совпадений нет. Измените запрос или очистите строку.");}
-            });
-            ui.separator();ui.horizontal(|ui|{
-                if ui.button("Назад").clicked(){cancel=true}
-                let ready=self.draft.is_some_and(|i|self.certs[i].eligible()&&self.certs[i].matches_query(&self.query));
-                if ui.add_enabled(ready,egui::Button::new(RichText::new("Выбрать").color(Color32::WHITE)).fill(BLUE).stroke(egui::Stroke::NONE)).clicked(){accept=true}
-            });
-        });
-        if accept {
-            self.selected = self.draft;
-            self.auto = false;
-            self.picker = false
-        }
-        if cancel || !opened || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.picker = false
-        }
-    }
-}
-fn caption(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(13.).color(MUTED));
-}
-impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.poll();
-        if self.busy && ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.notice =
-                "Дождитесь завершения операции. Ввод PIN можно отменить в окне КриптоПро.".into();
-        }
-        let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
-        if let Some(p) = dropped {
-            self.load(p, ctx)
-        }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(247,249,252)).inner_margin(28.)).show(ctx,|ui|{
-            ui.horizontal(|ui|{
-                ui.label(RichText::new("F").size(23.).strong().color(BLUE));
-                ui.label(RichText::new("FileSign").size(21.).strong());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                    ui.label(RichText::new(if self.demo{"Демонстрация"}else{"КриптоПро · 0.1.0"}).size(13.).color(MUTED));
-                });
-            });
-            ui.add_space(13.);
-            ui.heading(if self.mode==Mode::Verify{"Проверить подпись"}else if self.mchd.is_some(){"Подписать доверенность"}else{"Подписать файл"});
-            ui.add_space(8.);
-            egui::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui|{
-                ui.add_enabled_ui(!self.busy,|ui|{
-                    egui::Frame::new().fill(Color32::WHITE).inner_margin(18.).corner_radius(10).stroke(egui::Stroke::new(1.0_f32,Color32::from_rgb(223,230,240))).show(ui,|ui|{
-                        caption(ui,if self.mode==Mode::Verify{"Файл подписи"}else{"Исходный документ"});
-                        ui.horizontal_wrapped(|ui|{
-                            ui.label(RichText::new(self.path.as_ref().and_then(|p|p.file_name()).map(|s|s.to_string_lossy()).unwrap_or("Файл не выбран".into())).strong());
-                            if ui.button("Открыть файл…").clicked(){self.choose(ctx)}
-                        });
-                        if let Some(p)=&self.path{ui.label(RichText::new(p.display().to_string()).size(12.).color(MUTED));}
-                        if self.path.is_none(){ui.label("Выберите или перетащите документ. Для проверки выберите .sig.");}
-                        if let Some(m)=&self.mchd{
-                            ui.separator();
-                            egui::Grid::new("mchd").num_columns(2).spacing([20.,8.]).show(ui,|ui|{
-                                caption(ui,"Доверитель");ui.label(&m.issuer);ui.end_row();
-                                caption(ui,"Представитель");ui.label(m.representatives.join(" · "));ui.end_row();
-                                caption(ui,"Срок МЧД");ui.label(if m.issued.is_empty()||m.until.is_empty(){"Не удалось определить срок действия".into()}else{format!("{} — {}",m.issued,m.until)});ui.end_row();
-                            });
-                            if let Some(r)=&m.manual_reason{ui.label(RichText::new(r).color(MUTED));}
-                        }
-                        if self.mode==Mode::Sign{
-                            ui.add_space(10.);ui.horizontal(|ui|{
-                                caption(ui,"Сертификат подписанта");
-                                if ui.button("Изменить / поиск").clicked(){self.query.clear();self.draft=self.selected;self.picker=true}
-                                if ui.small_button("Обновить").clicked(){self.refresh(ctx)}
-                            });
-                            if let Some(c)=self.selected.and_then(|i|self.certs.get(i)){
-                                ui.label(RichText::new(&c.name).strong());
-                                ui.label(format!("{}   ИНН {}",c.org,if c.inn.is_empty(){&c.personal_inn}else{&c.inn}));
-                                caption(ui,&format!("{} · № {}",c.period(),c.serial));
-                                if self.auto{ui.colored_label(BLUE,"Выбран по реквизитам МЧД · самый новый подходящий выпуск");}
-                                else if self.mchd.as_ref().is_some_and(|m|!m.matches(c)){ui.colored_label(Color32::from_rgb(162,100,20),"Сверьте реквизиты. Сертификат выбран вручную.");}
-                            }else{ui.label(if self.loading_certs{"Загружаем сертификаты…"}else{"Выберите сертификат через поиск."});}
-                            ui.add_space(12.);
-                            caption(ui,"Файл подписи");
-                            if let Some(p)=&self.output{ui.label(p.display().to_string());}
-                            if ui.small_button("Сохранить в другое место…").clicked()
-                                && let Some(p)=rfd::FileDialog::new().set_file_name(self.output.as_ref().and_then(|p|p.file_name()).unwrap_or_default().to_string_lossy()).save_file(){
-                                self.output=Some(p);
+            Event::Loaded(p, r) => {
+                self.busy = None;
+                match r {
+                    Ok(bytes) => {
+                        self.path = Some(p.clone());
+                        self.data = bytes;
+                        if self.verify_mode() {
+                            let originals = model::originals(&p);
+                            if originals.len() == 1 {
+                                self.original = originals.into_iter().next();
+                            } else if originals.len() > 1 {
+                                self.notice =
+                                    "Найдено несколько документов. Укажите исходный файл.".into();
                             }
-                        }else{
-                            ui.separator();caption(ui,"Исходный документ");
-                            if let Some(p)=&self.original{ui.label(p.display().to_string());}else{ui.label("Укажите файл, для которого создана подпись.");}
-                            if ui.button("Выбрать исходный файл…").clicked() && let Some(p)=rfd::FileDialog::new().pick_file(){self.original=Some(p);self.report=None}
-                        }
-                    });
-                    if !self.notice.is_empty(){ui.label(RichText::new(&self.notice).color(MUTED));}
-                    if !self.error.is_empty(){ui.colored_label(Color32::from_rgb(174,35,48),&self.error);}
-                    ui.add_space(5.);
-                    ui.horizontal(|ui|{
-                        if self.mode==Mode::Sign{
-                            let enabled=self.path.is_some()&&self.selected.is_some_and(|i|self.certs[i].eligible());
-                            if ui.add_enabled(enabled,egui::Button::new(RichText::new("Подписать").color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(145.,42.))).clicked(){
-                                let mismatch=self.selected.is_some_and(|i|self.mchd.as_ref().is_some_and(|m|!m.matches(&self.certs[i])));
-                                if self.output.as_ref().is_some_and(|p|p.exists())||mismatch{self.confirm=true}else{self.sign(ctx,false)}
+                        } else {
+                            self.output = model::signature_path(&p).ok();
+                            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")) {
+                                match model::parse_mchd(&self.data) {
+                                    Ok(m) => self.mchd = m,
+                                    Err(e) => self.notice = format!("Предпросмотр недоступен. {e}"),
+                                }
                             }
-                        }else if ui.add_enabled(self.original.is_some(),egui::Button::new(RichText::new("Проверить").color(Color32::WHITE)).fill(BLUE).min_size(egui::vec2(145.,42.))).clicked(){self.verify(ctx)}
-                        if ui.button("Закрыть").clicked(){ctx.send_viewport_cmd(egui::ViewportCommand::Close)}
-                    });
-                });
-                if self.busy{ui.horizontal(|ui|{ui.spinner();ui.label("Выполняется операция. При запросе КриптоПро введите PIN или отмените запрос.");});}
-                if let Some(r)=&self.report{
-                    ui.separator();ui.label(RichText::new(&r.message).strong().color(if r.valid{Color32::from_rgb(20,115,75)}else{Color32::from_rgb(174,35,48)}));
-                    for(c,trust)in &r.signers{ui.label(format!("{} · {}",c.name,c.org));ui.label(trust);}
-                    if let Some(p)=&self.success{
-                        ui.label(format!("Подпись сохранена\n{}",p.display()));
-                        if ui.button("Показать в Проводнике").clicked(){let _=std::process::Command::new("explorer.exe").arg(format!("/select,{}",p.display())).spawn();}
-                        ui.label("Для регистрации МЧД загрузите исходный XML и .sig на сайт ФНС.");
+                            self.refresh(proxy);
+                        }
                     }
-                    caption(ui,"Проверка сертификата относится к текущему моменту. Статус регистрации МЧД проверяется в реестре ФНС.");
+                    Err(e) => self.error = format!("Не удалось открыть файл. {e}"),
                 }
+            }
+            Event::Done(r, path) => {
+                self.busy = None;
+                match r {
+                    Ok(result) => {
+                        self.report = Some(result);
+                        self.success = path;
+                        self.screen = Screen::Result;
+                    }
+                    Err(e) => self.error = format!("{e:#}"),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn proceed(&mut self, proxy: &EventLoopProxy<Event>, confirmed: bool) {
+        if !self.ready() {
+            self.screen = Screen::Form;
+            self.error = "Проверьте документ и доступность сертификата.".into();
+            return;
+        }
+        self.error.clear();
+        if self.demo {
+            self.screen = Screen::Result;
+            return;
+        }
+        if self.verify_mode() {
+            let Some(p) = self.original.clone() else {
+                return;
+            };
+            let sig = self.data.clone();
+            self.busy = Some("Проверяем подпись и сертификат…");
+            worker(proxy, move || {
+                let r = crypto::read_file(&p).and_then(|d| crypto::verify(&d, &sig));
+                Event::Done(r, None)
             });
+            return;
+        }
+        let (Some(input), Some(output), Some(cert)) = (
+            self.path.clone(),
+            self.output.clone(),
+            self.selected_cert().cloned(),
+        ) else {
+            return;
+        };
+        // Mismatch confirmation alone must never authorize replacing an existing file.
+        let replace = match self.screen {
+            Screen::Confirm { replace } if confirmed => replace,
+            _ => {
+                let replace = output.exists();
+                if replace || self.mismatch() {
+                    self.screen = Screen::Confirm { replace };
+                    return;
+                }
+                false
+            }
+        };
+        let data = self.data.clone();
+        self.busy = Some("Подписываем файл…");
+        self.screen = Screen::Form;
+        worker(proxy, move || {
+            let r = crypto::sign(&input, &output, &data, &cert, replace);
+            Event::Done(r, Some(output))
         });
-        self.certificate_picker(ctx);
-        if self.confirm {
-            egui::Window::new("Подтверждение подписи").collapsible(false).resizable(false).show(ctx,|ui|{
-                if self.output.as_ref().is_some_and(|p|p.exists()){ui.label("Файл подписи уже существует. Заменить после успешной проверки новой подписи?");}
-                if self.selected.is_some_and(|i|self.mchd.as_ref().is_some_and(|m|!m.matches(&self.certs[i]))){ui.label("Сертификат выбран вручную. Реквизиты не совпадают с автоматическим подбором по МЧД. Проверьте подписанта.");}
-                ui.horizontal(|ui|{
-                    if ui.button("Назад").clicked(){self.confirm=false}
-                    if ui.button("Подписать").clicked(){self.sign(ctx,true)}
-                });
-            });
+    }
+
+    fn command(&mut self, cmd: Command, window: &Window, proxy: &EventLoopProxy<Event>) {
+        if self.busy.is_some() {
+            return;
+        }
+        let form = self.screen == Screen::Form;
+        match cmd {
+            Command::Open if form && !self.demo => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .set_parent(window)
+                    .set_title("Выберите документ или файл подписи")
+                    .pick_file()
+                {
+                    self.load(p, proxy);
+                }
+            }
+            Command::Output
+                if form
+                    && !self.demo
+                    && let Some(path) = &self.output =>
+            {
+                let mut dialog = rfd::FileDialog::new()
+                    .set_parent(window)
+                    .set_title("Сохранить подпись")
+                    .add_filter("Файл подписи", &["sig"])
+                    .set_file_name(path.file_name().unwrap_or_default().to_string_lossy());
+                if let Some(dir) = path.parent() {
+                    dialog = dialog.set_directory(dir);
+                }
+                if let Some(p) = dialog.save_file() {
+                    self.output = Some(p);
+                    self.error.clear();
+                }
+            }
+            Command::Original if form && self.verify_mode() && !self.demo => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .set_parent(window)
+                    .set_title("Выберите исходный документ")
+                    .pick_file()
+                {
+                    self.original = Some(p);
+                    self.notice.clear();
+                    self.error.clear();
+                }
+            }
+            Command::Pick if form && self.output.is_some() => self.screen = Screen::Picker,
+            Command::Refresh if self.screen == Screen::Picker => self.refresh(proxy),
+            Command::Apply { index, query } => self.apply(index, &query),
+            Command::Back if !form => {
+                self.screen = Screen::Form;
+                self.success = None;
+                self.report = None;
+            }
+            Command::Proceed if form => self.proceed(proxy, false),
+            Command::Confirm if matches!(self.screen, Screen::Confirm { .. }) => {
+                self.proceed(proxy, true)
+            }
+            Command::Reveal if let Some(p) = &self.success => {
+                if let Err(e) = std::process::Command::new("explorer.exe")
+                    .arg(format!("/select,{}", p.display()))
+                    .spawn()
+                {
+                    self.error = format!("Не удалось открыть Проводник. {e}");
+                }
+            }
+            _ => {}
         }
     }
 }

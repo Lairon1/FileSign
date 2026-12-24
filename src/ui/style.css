@@ -1,0 +1,196 @@
+/* The dialog uses the proportions, palette and Segoe UI weights of the planning mockup. */
+:root {
+  color-scheme: light;
+  --ink: #192839;
+  --sub: #506173;
+  --surface: #fff;
+  --pane: #f5f7fb;
+  --rule: #dce2e9;
+  --brand: #075eb9;
+  --onbrand: #fff;
+  --good: #116745;
+  --warning: #925411;
+  --bad: #b22434;
+  --hover: #e8f0fa;
+  font: 14px/1.4 "Segoe UI", Arial, sans-serif;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #f3f6fa;
+    --sub: #b4c1ce;
+    --surface: #22282f;
+    --pane: #1a2027;
+    --rule: #404953;
+    --brand: #8ec6ff;
+    --onbrand: #092541;
+    --good: #83d6af;
+    --warning: #ffd298;
+    --bad: #ff9a9e;
+    --hover: #314251;
+  }
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; overflow: hidden; background: transparent }
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  background: var(--surface);
+}
+header, footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  background: var(--pane);
+  color: var(--sub);
+  font-size: 12px;
+  user-select: none;
+}
+header { border-bottom: 1px solid var(--rule) }
+#grip {
+  flex: 1; display: flex; align-items: center; gap: 10px;
+  padding: 11px 12px 11px 20px;
+  app-region: drag;
+}
+#grip svg { color: var(--brand) }
+#demo { margin-left: auto }
+header button {
+  width: 40px; align-self: stretch; display: grid; place-items: center; color: inherit;
+}
+header button:hover { background: var(--hover) }
+#close:enabled:hover { background: #c42b1c; color: #fff }
+header button:focus-visible { outline-offset: -3px }
+main { min-height: 0; overflow: auto; flex: 1 }
+#content { padding: 18px 22px 19px }
+h1 { font: 600 21px/1.3 "Segoe UI", Arial, sans-serif; margin: 0 0 11px }
+h1:focus { outline: none }
+b { font-weight: 600 }
+small { display: block; color: var(--sub); font-size: 12.5px }
+p { margin: 8px 0 0 }
+button {
+  background: none; font: inherit; color: inherit; padding: 0; border: 0;
+  text-align: inherit; cursor: pointer; min-width: 0;
+}
+button:disabled { cursor: default; opacity: .48 }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px }
+.doc { display: flex; align-items: center; gap: 12px; min-width: 0; width: 100%; border-radius: 6px }
+.doc svg { flex: none; color: var(--brand); width: 29px; height: 36px }
+.doc svg path[class] { display: none }
+.doc.xml .xml, .doc.plain .plain, .doc.sig .sig { display: block }
+.doc > span { min-width: 0; flex: 1 }
+.doc small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left }
+.doc small bdi { direction: ltr }
+button.doc:hover b, button.filename:hover, .link:hover { color: var(--brand); text-decoration: underline }
+.filename { font-weight: 500; color: var(--ink); min-width: 0; display: flex; white-space: nowrap; max-width: 100% }
+.filename .head { overflow: hidden; text-overflow: ellipsis }
+.filename .tail { flex: none }
+.doc .filename { font-size: 14px; font-weight: 600 }
+.info {
+  display: grid; grid-template-columns: 125px minmax(0, 1fr);
+  gap: 7px 8px; padding: 13px 15px; border-radius: 7px;
+  background: var(--pane); margin: 15px 0 0;
+}
+dt { margin: 0; color: var(--sub) }
+dd { margin: 0; font-weight: 500 }
+.khead, .count {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 13px;
+}
+.khead { margin: 9px 0 3px; font-weight: 600; min-height: 34px }
+.link { font: 500 13px "Segoe UI", Arial, sans-serif; color: var(--brand); padding: 6px 0 6px 8px }
+.khead .link { min-height: 34px }
+.key {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  border: 1px solid var(--rule); border-radius: 7px; padding: 11px 14px;
+  width: 100%;
+}
+.key > span { min-width: 0; max-width: 100% }
+.key b:not(.filename) { display: block }
+.verify .key > span { width: 100% }
+.verify .key small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+button.key:hover, .item:has(:enabled):hover { border-color: var(--brand) }
+.valid { font-size: 12px; color: var(--good); margin-left: auto; display: inline-flex; align-items: center; gap: 5px }
+.valid::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+.match { margin-top: 7px; font-size: 13px; color: var(--sub) }
+.match summary { color: var(--brand); font-weight: 500; cursor: pointer; width: fit-content }
+.match p { margin: 6px 0 0 }
+.path { color: var(--sub); font-size: 13px; margin-top: 13px; display: flex; align-items: baseline; gap: 11px }
+.path > span:first-child { flex-shrink: 0 }
+footer { justify-content: flex-end; gap: 10px; padding: 13px 21px; border-top: 1px solid var(--rule) }
+footer button {
+  font: 500 14px "Segoe UI", Arial, sans-serif;
+  min-height: 34px; padding: 6px 24px; color: var(--ink);
+  border: 1px solid var(--rule); background: var(--surface); border-radius: 6px;
+  text-align: center;
+}
+footer button.primary { color: var(--onbrand); border-color: var(--brand); background: var(--brand) }
+footer button:enabled:hover { filter: brightness(.93) }
+footer button:enabled:active { filter: brightness(.85) }
+#content.picker { padding-bottom: 12px }
+.picker label, .count, .note { display: block; color: var(--sub); font-size: 13px }
+.count { display: flex; min-height: 18px }
+.count .link { padding-block: 0 }
+input[type=search] {
+  display: block; background: var(--surface); color: var(--ink);
+  font: 14px "Segoe UI", sans-serif; border: 1px solid var(--rule);
+  border-bottom: 2px solid var(--brand); border-radius: 5px; width: 100%;
+  margin: 7px 0 10px; padding: 8px 11px; outline: none;
+}
+input[type=search]:focus { border-color: var(--brand) }
+.picker .items { height: 306px; overflow-y: auto }
+.picker .items.compact { height: auto; max-height: 306px }
+.picker .item {
+  border-radius: 6px; min-height: 60px; display: grid; align-items: center;
+  padding: 9px; grid-template-columns: 20px minmax(0, 1fr); gap: 8px;
+  margin: 6px 0; border: 1px solid var(--rule); cursor: pointer;
+}
+.item:has(:checked) { border-color: var(--brand); background: var(--pane) }
+.item:has(:disabled) { cursor: default }
+.item input { margin: 0; accent-color: var(--brand); width: 16px; height: 16px }
+.item b { display: block; font-size: 14px; color: var(--ink) }
+.item em { font-size: 12px; font-style: normal; color: var(--sub) }
+::-webkit-scrollbar { width: 7px }
+::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 6px }
+.drop {
+  margin-top: 15px; background: var(--pane); padding: 18px;
+  border: 1px dashed var(--rule); border-radius: 7px;
+  color: var(--sub); font-size: 13px;
+}
+.drop b { display: block; font-size: 14px; color: var(--ink); margin-bottom: 3px }
+.box { margin-top: 12px; padding: 11px 14px; border-radius: 7px; background: var(--pane); font-size: 13px }
+.box b { display: block }
+.box small { margin-top: 3px }
+.box + .note { margin-top: 12px }
+.good { color: var(--good) }
+.warn, .match.warn summary { color: var(--warning) }
+.error { color: var(--bad) }
+.status { margin: 12px 0 0; font-size: 13px }
+.busy { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--sub); margin-right: auto }
+.busy::before {
+  content: ""; flex: none; border: 2px solid var(--rule); border-top-color: var(--brand);
+  width: 13px; height: 13px; border-radius: 50%; animation: spin .9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .busy::before { animation: none } }
+@media (max-width: 435px) {
+  #content { padding: 15px }
+  .info { grid-template-columns: 1fr; gap: 2px; padding: 10px 12px }
+  dt { font-size: 12px }
+  dd + dt { margin-top: 5px }
+  .valid { margin-left: 0 }
+  #grip { padding: 10px 14px }
+  #demo { font-size: 11px }
+  footer { padding: 12px; gap: 8px; flex-wrap: wrap }
+  footer button { padding: 8px 15px }
+  .path { flex-wrap: wrap; gap: 3px }
+}
+@media (max-height: 550px) {
+  .picker .items { height: max(115px, calc(100vh - 263px)) }
+}

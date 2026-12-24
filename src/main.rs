@@ -2,7 +2,7 @@
 mod crypto;
 mod model;
 mod ui;
-fn main() -> eframe::Result<()> {
+fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|x| x == "--verify-cli") {
         let result = (|| -> anyhow::Result<()> {
@@ -45,19 +45,16 @@ fn main() -> eframe::Result<()> {
         .iter()
         .find(|x| !x.to_string_lossy().starts_with("--"))
         .map(std::path::PathBuf::from);
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([780.0, 720.0])
-            .with_min_inner_size([640.0, 550.0])
-            .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo.png"))
-                    .expect("icon"),
-            ),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "FileSign • Электронная подпись",
-        options,
-        Box::new(move |cc| Ok(Box::new(ui::App::new(cc, path, demo)))),
-    )
+    if let Err(e) = ui::run(path, demo) {
+        let message = format!(
+            "Не удалось открыть окно FileSign. Убедитесь, что установлен Microsoft Edge WebView2 Runtime.\n\n{e:#}"
+        );
+        eprintln!("{message}");
+        rfd::MessageDialog::new()
+            .set_title("FileSign")
+            .set_level(rfd::MessageLevel::Error)
+            .set_description(message)
+            .show();
+        std::process::exit(1)
+    }
 }

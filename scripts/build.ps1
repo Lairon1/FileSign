@@ -27,7 +27,8 @@ try {
     if (!$InnoCompiler) { throw 'Provide -InnoCompiler with the path to ISCC.exe' }
     & $InnoCompiler 'packaging\FileSign.iss'
     if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
-    Get-ChildItem -LiteralPath 'dist' -File | Where-Object Name -ne 'SHA256SUMS.txt' | Get-FileHash -Algorithm SHA256 |
+    $version = (Get-Content 'packaging/FileSign.iss' | Select-String '^#define AppVersion "([^"]+)"').Matches[0].Groups[1].Value
+    Get-FileHash -LiteralPath "dist\FileSign-Setup-$version-x64.exe",'dist\FileSign.msix' -Algorithm SHA256 |
         ForEach-Object { '{0}  {1}' -f $_.Hash,(Split-Path -Leaf $_.Path) } |
         Set-Content -LiteralPath 'dist\SHA256SUMS.txt' -Encoding UTF8
 } finally { Pop-Location }
