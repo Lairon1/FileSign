@@ -1,6 +1,7 @@
 param(
     [string]$Executable = (Join-Path $PSScriptRoot '..\target\release\filesign.exe'),
     [string]$ReferenceExecutable,
+    [string]$InputFile,
     [ValidateRange(1,10)][int]$Runs = 3,
     [ValidateRange(3,30)][int]$SettleSeconds = 5
 )
@@ -13,6 +14,11 @@ $previousProfile = $env:WEBVIEW2_USER_DATA_FOLDER
 # This variable is not used by the native renderer.
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $reportDirectory ([guid]::NewGuid().ToString())
 $records = [Collections.Generic.List[object]]::new()
+$arguments = '--demo'
+if ($InputFile) {
+    $resolvedInput = (Resolve-Path -LiteralPath $InputFile).Path
+    $arguments = '"' + $resolvedInput + '"'
+}
 
 function Get-FileSignProcessTree([int]$RootProcessId) {
     $items = @(Get-CimInstance Win32_Process)
@@ -56,7 +62,7 @@ try {
             $binary = (Resolve-Path -LiteralPath $binary).Path
             $version = (Get-Item -LiteralPath $binary).VersionInfo.ProductVersion
             Write-Output "Sampling $version, run $run of $Runs"
-            $process = Start-Process -FilePath $binary -ArgumentList '--demo' -WindowStyle Hidden -PassThru
+            $process = Start-Process -FilePath $binary -ArgumentList $arguments -WindowStyle Hidden -PassThru
             try {
                 Start-Sleep -Seconds $SettleSeconds
                 $process.Refresh()
