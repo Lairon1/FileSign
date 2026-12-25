@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate release version
+        id: version
+        run: |
+          $version = ./scripts/get-release-version.ps1 -Tag $env:GITHUB_REF_NAME
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Build, test and package
+        run: |
+          ./scripts/build.ps1 -InnoCompiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+
+      - name: Verify original and tampered files
+        run: ./scripts/test-verification.ps1
+
+      - name: Prepare release files
+        env:
+          FILESIGN_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $installer = "FileSign-Setup-$env:FILESIGN_VERSION-x64.exe"
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item -LiteralPath "dist/$installer" -Destination release
+          $hash = (Get-FileHash -LiteralPath "release/$installer" -Algorithm SHA256).Hash
+          "$hash  $installer" | Set-Content release/SHA256SUMS.txt -Encoding utf8
+          @"
+          FileSign $env:FILESIGN_VERSION для Windows 10 и 11 x64.
+
+          Скачайте $installer и запустите установщик. Для подписания требуется установленный КриптоПро CSP и личный сертификат с доступным закрытым ключом.
+
+          Интерфейс работает на Rust с Direct2D и DirectWrite. WebView2 не требуется.
+
+          В SHA256SUMS.txt приведена контрольная сумма установщика. Сборка не подписана сертификатом издателя. Особенности установки Windows 11 и проверки с ФНС описаны в README и docs/TESTING.md.
+          "@ | Set-Content release-notes.md -Encoding utf8
+
+      - name: Keep build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FileSign-${{ steps.version.outputs.version }}-windows-x64
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FILESIGN_VERSION: ${{ steps.version.outputs.version }}
+        run: ./scripts/publish-release.ps1 -Tag $env:GITHUB_REF_NAME -Version $env:FILESIGN_VERSION
