@@ -1,5 +1,7 @@
-//! FileSign dialog state. The embedded view can only request named operations.
-//! Paths always come from Explorer, drag and drop, or a native file dialog.
+//! Native desktop dialog. Document bytes and the signing key never enter the view.
+mod draw;
+mod editor;
+mod layout;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -10,42 +12,33 @@ use crate::{
     crypto::{self, Verification},
     model::{self, Certificate, Mchd},
 };
-use serde::Deserialize;
 use std::path::PathBuf;
 use tao::{event_loop::EventLoopProxy, window::Window};
 
-#[derive(Deserialize, Debug)]
-#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Command {
-    Ready,
-    Resize { height: u32 },
     Drag,
     Minimize,
     Close,
+    Cancel,
     Open,
     Output,
     Original,
     Pick,
     Refresh,
-    Filter { query: String },
-    Apply { index: usize, query: String },
+    Apply,
     Back,
     Proceed,
     Confirm,
     Reveal,
-}
-
-#[derive(Deserialize, Debug)]
-struct Message {
-    #[serde(default)]
-    revision: u64,
-    #[serde(flatten)]
-    command: Command,
+    Explain,
+    Search,
+    Clear,
+    Radio(usize),
+    Scroll,
 }
 
 enum Event {
-    Message(Message),
-    Drop(PathBuf),
     Certificates(anyhow::Result<Vec<Certificate>>),
     Loaded(PathBuf, anyhow::Result<Vec<u8>>),
     Done(anyhow::Result<Verification>, Option<PathBuf>),
@@ -80,7 +73,6 @@ struct App {
     success: Option<PathBuf>,
     error: String,
     demo: bool,
-    revision: u64,
 }
 
 fn worker(proxy: &EventLoopProxy<Event>, job: impl FnOnce() -> Event + Send + 'static) {
@@ -257,7 +249,6 @@ impl App {
                     Err(e) => self.error = format!("{e:#}"),
                 }
             }
-            _ => {}
         }
     }
 
@@ -358,7 +349,7 @@ impl App {
             }
             Command::Pick if form && self.output.is_some() => self.screen = Screen::Picker,
             Command::Refresh if self.screen == Screen::Picker => self.refresh(proxy),
-            Command::Apply { index, query } => self.apply(index, &query),
+
             Command::Back if !form => {
                 self.screen = Screen::Form;
                 self.success = None;

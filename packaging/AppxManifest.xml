@@ -6,7 +6,7 @@
  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
  IgnorableNamespaces="uap desktop4 desktop5 com rescap">
- <Identity Name="FileSign.Internal" Publisher="CN=FileSign Internal, OID.2.25.311729368913984317654407730594956997722=1" Version="0.2.0.0" ProcessorArchitecture="x64"/>
+ <Identity Name="FileSign.Internal" Publisher="CN=FileSign Internal, OID.2.25.311729368913984317654407730594956997722=1" Version="0.3.0.0" ProcessorArchitecture="x64"/>
  <Properties><DisplayName>FileSign</DisplayName><PublisherDisplayName>FileSign Internal</PublisherDisplayName><Logo>Assets\logo-150.png</Logo></Properties>
  <Resources><Resource Language="ru-ru"/></Resources>
  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0"/></Dependencies>

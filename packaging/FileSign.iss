@@ -1,4 +1,4 @@
-#define AppVersion "0.2.0"
+#define AppVersion "0.3.0"
 [Setup]
 AppId={{E28F510B-E78A-4E2F-B2C5-0C596DC5DDF4}
 AppName=FileSign
@@ -21,7 +21,7 @@ WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 ChangesAssociations=yes
-VersionInfoVersion=0.2.0.0
+VersionInfoVersion=0.3.0.0
 LicenseFile=..\LICENSE
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -33,6 +33,8 @@ Source: "..\dist\FileSign.msix"; DestDir: "{app}"; Flags: ignoreversion; Check: 
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\*.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\images\*.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "..\docs\benchmarks\*.json"; DestDir: "{app}\docs\benchmarks"; Flags: ignoreversion
+Source: "..\scripts\measure-memory.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 [Icons]
 Name: "{group}\FileSign"; Filename: "{app}\filesign.exe"
 [Registry]
@@ -47,23 +49,6 @@ Root: HKA; Subkey: "Software\Classes\*\shell\FileSign.Verify"; ValueType: string
 Root: HKA; Subkey: "Software\Classes\*\shell\FileSign.Verify"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Check: IsWin10
 Root: HKA; Subkey: "Software\Classes\*\shell\FileSign.Verify\command"; ValueType: string; ValueName: ""; ValueData: """{app}\filesign.exe"" ""%1"""; Check: IsWin10
 [Code]
-function HasWebView2(Root: Integer): Boolean;
-var Version: String;
-begin
- Result := RegQueryStringValue(Root,
-  'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
-  'pv', Version) and (Version <> '') and (Version <> '0.0.0.0');
-end;
-
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-begin
- Result := '';
- if not (HasWebView2(HKLM32) or HasWebView2(HKCU)) then
-  Result := 'Для окна FileSign нужен Microsoft Edge WebView2 Runtime. ' +
-    'Установите компонент Evergreen с сайта Microsoft и повторите установку.' + #13#10 +
-    'https://developer.microsoft.com/microsoft-edge/webview2/';
-end;
-
 function IsWin11: Boolean;
 var V: TWindowsVersion;
 begin GetWindowsVersionEx(V); Result := V.Build >= 22000; end;

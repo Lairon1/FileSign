@@ -46,9 +46,7 @@ fn main() {
         .find(|x| !x.to_string_lossy().starts_with("--"))
         .map(std::path::PathBuf::from);
     if let Err(e) = ui::run(path, demo) {
-        let message = format!(
-            "Не удалось открыть окно FileSign. Убедитесь, что установлен Microsoft Edge WebView2 Runtime.\n\n{e:#}"
-        );
+        let message = format!("Не удалось открыть окно FileSign.\n\n{e:#}");
         eprintln!("{message}");
         rfd::MessageDialog::new()
             .set_title("FileSign")
